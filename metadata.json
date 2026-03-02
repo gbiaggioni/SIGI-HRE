@@ -1,0 +1,5 @@
+{
+  "name": "Remix: SIGI-HRE: Sistema de Gestión Inteligente de Horarios",
+  "description": "Plataforma centralizada para la gestión dinámica de horarios escolares, control docente y visualización multi-turno en tiempo real.",
+  "requestFramePermissions": []
+}
