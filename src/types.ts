@@ -93,6 +93,27 @@ export interface ScheduleEntry {
   room_name: string;
 }
 
+export interface SpecialEntry {
+  id: number;
+  course_id: number;
+  subject_id: number;
+  teacher_id: number;
+  room_id: number;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  status: 'active' | 'cancelled';
+  
+  // Joined fields
+  teacher_name: string;
+  subject_name: string;
+  subject_color: string;
+  room_name: string;
+  year: number;
+  section: string;
+  modality: string;
+}
+
 export interface DashboardData {
   teachers: Teacher[];
   courses: Course[];
@@ -101,4 +122,5 @@ export interface DashboardData {
   licenses: License[];
   blocks: ScheduleBlock[];
   entries: ScheduleEntry[];
+  specialEntries: SpecialEntry[];
 }

@@ -1,29 +1,33 @@
 import React from 'react';
 import { cn } from '../lib/utils';
-import { ScheduleEntry, ScheduleBlock, Course } from '../types';
+import { ScheduleEntry, ScheduleBlock, Course, SpecialEntry } from '../types';
 
-import { Edit2, Trash2, AlertTriangle } from 'lucide-react';
+import { Edit2, Trash2, AlertTriangle, Clock } from 'lucide-react';
 
 interface ScheduleGridProps {
   blocks: ScheduleBlock[];
   entries: ScheduleEntry[];
+  specialEntries: SpecialEntry[];
   courses: Course[];
   selectedShift: string;
   selectedDay: number;
   viewMode: 'shift' | 'general';
   onEditEntry?: (entry: ScheduleEntry) => void;
   onDeleteEntry?: (id: number) => void;
+  onDeleteSpecialEntry?: (id: number) => void;
 }
 
 export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
   blocks,
   entries,
+  specialEntries,
   courses,
   selectedShift,
   selectedDay,
   viewMode,
   onEditEntry,
   onDeleteEntry,
+  onDeleteSpecialEntry,
 }) => {
   const days = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
   
@@ -66,8 +70,13 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
               <td className="p-4 print:bg-gray-50">
                 <div className="flex items-center gap-2 mb-1">
                   <div className="font-mono text-[10px] text-white/70 print:text-black/60">
-                    {block.block_number}° Bloque
+                    {block.block_number === 10 ? 'EF' : `${block.block_number}°`} Bloque
                   </div>
+                  {block.block_number === 10 && (
+                    <span className="px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider bg-red-500/20 text-red-400">
+                      Especial
+                    </span>
+                  )}
                   {viewMode === 'general' && (
                     <span className={cn(
                       "px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider",
@@ -178,6 +187,57 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
               })}
             </tr>
           ))}
+          
+          {/* Special Entries Row */}
+          <tr className="border-t-2 border-white/20 bg-white/5 print:border-black/20 print:bg-gray-100">
+            <td className="p-4 print:bg-gray-50">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-blue-400" />
+                <div className="font-bold text-white uppercase tracking-widest text-xs print:text-black">
+                  Especiales / EF
+                </div>
+              </div>
+              <p className="text-[10px] text-white/40 mt-1 print:text-black/40">Horarios Hora Reloj</p>
+            </td>
+            {shiftCourses.map(course => {
+              const courseSpecialEntries = specialEntries.filter(
+                se => se.course_id === course.id && se.day_of_week === selectedDay
+              );
+
+              return (
+                <td key={course.id} className="p-2 min-w-[150px]">
+                  <div className="space-y-2">
+                    {courseSpecialEntries.map(se => (
+                      <div 
+                        key={se.id}
+                        className="p-2 rounded-lg border border-white/10 shadow-sm transition-all group relative print:border-black/20"
+                        style={{ backgroundColor: `${se.subject_color}20`, borderColor: se.subject_color }}
+                      >
+                        <div className="flex justify-between items-start gap-1">
+                          <p className="text-[10px] font-black text-white print:text-black" style={{ color: se.subject_color }}>
+                            {se.subject_name}
+                          </p>
+                          <button 
+                            onClick={() => onDeleteSpecialEntry?.(se.id)}
+                            className="opacity-0 group-hover:opacity-100 transition-opacity text-white/30 hover:text-red-400 print:hidden"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                        <p className="text-[11px] font-bold text-white print:text-black">{se.start_time} - {se.end_time}</p>
+                        <p className="text-[9px] text-white/60 truncate print:text-black/60">{se.teacher_name}</p>
+                      </div>
+                    ))}
+                    {courseSpecialEntries.length === 0 && (
+                      <div className="h-10 rounded-lg border border-dashed border-white/5 flex items-center justify-center text-white/10 text-[10px] italic print:border-black/10">
+                        -
+                      </div>
+                    )}
+                  </div>
+                </td>
+              );
+            })}
+          </tr>
         </tbody>
       </table>
     </div>

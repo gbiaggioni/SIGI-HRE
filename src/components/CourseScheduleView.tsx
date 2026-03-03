@@ -10,7 +10,7 @@ import {
   User,
   MapPin
 } from 'lucide-react';
-import { DashboardData, Course, ScheduleEntry, ScheduleBlock } from '../types';
+import { DashboardData, Course, ScheduleEntry, ScheduleBlock, SpecialEntry } from '../types';
 import { cn } from '../lib/utils';
 
 interface CourseScheduleViewProps {
@@ -58,6 +58,14 @@ export const CourseScheduleView: React.FC<CourseScheduleViewProps> = ({ data }) 
       e.course_id === selectedCourseId && 
       e.day_of_week === dayId && 
       e.start_time === startTime
+    );
+  };
+
+  const getSpecialEntriesForDay = (dayId: number) => {
+    if (!data || !selectedCourseId) return [];
+    return data.specialEntries.filter(se => 
+      se.course_id === selectedCourseId && 
+      se.day_of_week === dayId
     );
   };
 
@@ -212,6 +220,44 @@ export const CourseScheduleView: React.FC<CourseScheduleViewProps> = ({ data }) 
                     })}
                   </tr>
                 ))}
+                
+                {/* Special Entries Row in Print View */}
+                <tr className="bg-white/5 print:bg-gray-50">
+                  <td className="border-b border-r border-white/10 p-4 print:border-black/10">
+                    <div className="text-center">
+                      <p className="text-[10px] font-black uppercase tracking-widest text-blue-400 print:text-blue-600">Especiales</p>
+                      <p className="text-[8px] font-bold text-white/30 print:text-black/30">Hora Reloj</p>
+                    </div>
+                  </td>
+                  {days.map(day => {
+                    const specials = getSpecialEntriesForDay(day.id);
+                    return (
+                      <td key={day.id} className="border-b border-white/10 p-2 print:border-black/10">
+                        <div className="space-y-1">
+                          {specials.map(se => (
+                            <div 
+                              key={se.id}
+                              className="rounded-lg border p-2 text-[9px] print:border-black/10"
+                              style={{ 
+                                backgroundColor: `${se.subject_color}10`,
+                                borderColor: `${se.subject_color}25`
+                              }}
+                            >
+                              <p className="font-black leading-tight" style={{ color: se.subject_color }}>
+                                {se.subject_name}
+                              </p>
+                              <p className="font-bold text-white/70 print:text-black/70">{se.start_time} - {se.end_time}</p>
+                              <p className="opacity-50 truncate">{se.teacher_name}</p>
+                            </div>
+                          ))}
+                          {specials.length === 0 && (
+                            <div className="h-8 rounded-lg border border-dashed border-white/5 print:border-black/5" />
+                          )}
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
               </tbody>
             </table>
           </div>

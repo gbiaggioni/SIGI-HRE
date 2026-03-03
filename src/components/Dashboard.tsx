@@ -37,6 +37,7 @@ export const Dashboard: React.FC = () => {
   const [selectedDay, setSelectedDay] = useState(1); // 1 = Lunes
   const [viewMode, setViewMode] = useState<'shift' | 'general'>('shift');
   const [activeTab, setActiveTab] = useState<'dashboard' | 'teachers' | 'courses' | 'rooms' | 'personnel' | 'preceptors-tutors' | 'course-schedules'>('dashboard');
+  const [isSpecial, setIsSpecial] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showNewModal, setShowNewModal] = useState(false);
@@ -123,72 +124,107 @@ export const Dashboard: React.FC = () => {
     e.preventDefault();
     setError(null);
     try {
-      const url = editingEntryId ? `/api/schedule/${editingEntryId}` : '/api/schedule';
-      const method = editingEntryId ? 'PUT' : 'POST';
-      
-      const response = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newEntry)
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        setError(result.error);
+      if (isSpecial) {
+        const response = await fetch('/api/special-entries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            course_id: Number(newEntry.course_id),
+            subject_id: Number(newEntry.subject_id),
+            teacher_id: Number(newEntry.teacher_id),
+            room_id: Number(newEntry.room_id),
+            day_of_week: selectedDay,
+            start_time: newEntry.start_time,
+            end_time: newEntry.end_time
+          })
+        });
+        if (!response.ok) throw new Error('Error al crear la asignación especial');
       } else {
-        // Propagation logic: Update all other entries of the same course and subject
-        // to have the same teacher and teacher chain.
-        // ALSO: Propagate room if it's on the same day (continuation/double period)
-        const currentBlock = data?.blocks.find(b => b.id === Number(newEntry.block_id));
+        const url = editingEntryId ? `/api/schedule/${editingEntryId}` : '/api/schedule';
+        const method = editingEntryId ? 'PUT' : 'POST';
         
-        const otherEntries = data?.entries.filter(ent => 
-          ent.course_id === Number(newEntry.course_id) && 
-          ent.subject_id === Number(newEntry.subject_id) &&
-          ent.id !== (editingEntryId || result.id)
-        );
+        const response = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newEntry)
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          setError(result.error);
+          return;
+        } else {
+          // Propagation logic: Update all other entries of the same course and subject
+          // to have the same teacher and teacher chain.
+          // ALSO: Propagate room if it's on the same day (continuation/double period)
+          const currentBlock = data?.blocks.find(b => b.id === Number(newEntry.block_id));
+          
+          const otherEntries = data?.entries.filter(ent => 
+            ent.course_id === Number(newEntry.course_id) && 
+            ent.subject_id === Number(newEntry.subject_id) &&
+            ent.id !== (editingEntryId || result.id)
+          );
 
-        if (otherEntries && otherEntries.length > 0) {
-          try {
-            await Promise.all(otherEntries.map(ent => {
-              const entBlock = data?.blocks.find(b => b.id === ent.block_id);
-              // Propagate room only if it's the same day (likely a continuation)
-              const shouldPropagateRoom = currentBlock && entBlock && 
-                entBlock.day_of_week === currentBlock.day_of_week;
+          if (otherEntries && otherEntries.length > 0) {
+            try {
+              await Promise.all(otherEntries.map(ent => {
+                const entBlock = data?.blocks.find(b => b.id === ent.block_id);
+                // Propagate room only if it's the same day (likely a continuation)
+                const shouldPropagateRoom = currentBlock && entBlock && 
+                  entBlock.day_of_week === currentBlock.day_of_week;
 
-              return fetch(`/api/schedule/${ent.id}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  block_id: ent.block_id.toString(),
-                  course_id: ent.course_id.toString(),
-                  subject_id: ent.subject_id.toString(),
-                  room_id: shouldPropagateRoom ? newEntry.room_id : ent.room_id.toString(),
-                  status: ent.status,
-                  teacher_id: newEntry.teacher_id,
-                  teacher_chain: newEntry.teacher_chain
-                })
-              });
-            }));
-          } catch (propErr) {
-            console.error('Error propagating changes:', propErr);
+                return fetch(`/api/schedule/${ent.id}`, {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    block_id: ent.block_id.toString(),
+                    course_id: ent.course_id.toString(),
+                    subject_id: ent.subject_id.toString(),
+                    room_id: shouldPropagateRoom ? newEntry.room_id : ent.room_id.toString(),
+                    status: ent.status,
+                    teacher_id: newEntry.teacher_id,
+                    teacher_chain: newEntry.teacher_chain
+                  })
+                });
+              }));
+            } catch (propErr) {
+              console.error('Error propagating changes:', propErr);
+            }
           }
         }
-
-        setShowNewModal(false);
-        setEditingEntryId(null);
-        setNewEntry({ 
-          block_id: '', 
-          course_id: '', 
-          subject_id: '', 
-          teacher_id: '', 
-          room_id: '', 
-          status: 'active',
-          teacher_chain: []
-        });
-        fetchData();
       }
-    } catch (err) {
-      setError(editingEntryId ? 'Error al actualizar la asignación' : 'Error al crear la asignación');
+
+      setShowNewModal(false);
+      setEditingEntryId(null);
+      setIsSpecial(false);
+      setNewEntry({ 
+        block_id: '', 
+        course_id: '', 
+        subject_id: '', 
+        teacher_id: '', 
+        room_id: '', 
+        status: 'active',
+        teacher_chain: []
+      });
+      fetchData();
+    } catch (err: any) {
+      setError(err.message || 'Error al procesar la asignación');
     }
+  };
+
+  const handleDeleteSpecialEntry = async (id: number) => {
+    setModalConfig({
+      title: '¿Confirmar eliminación?',
+      message: '¿Estás seguro de eliminar esta asignación especial?',
+      onConfirm: async () => {
+        try {
+          await fetch(`/api/special-entries/${id}`, { method: 'DELETE' });
+          fetchData();
+        } catch (err) {
+          console.error('Error deleting special entry:', err);
+        }
+      }
+    });
+    setIsConfirmOpen(true);
   };
 
   const handleDeleteEntry = async (id: number) => {
@@ -620,12 +656,14 @@ export const Dashboard: React.FC = () => {
                 <ScheduleGrid 
                   blocks={data?.blocks || []}
                   entries={data?.entries || []}
+                  specialEntries={data?.specialEntries || []}
                   courses={data?.courses || []}
                   selectedShift={selectedShift}
                   selectedDay={selectedDay}
                   viewMode={viewMode}
                   onEditEntry={handleEditEntry}
                   onDeleteEntry={handleDeleteEntry}
+                  onDeleteSpecialEntry={handleDeleteSpecialEntry}
                 />
               </motion.div>
 
@@ -654,6 +692,31 @@ export const Dashboard: React.FC = () => {
                       </h3>
                       
                       <form onSubmit={handleCreateEntry} className="space-y-4">
+                        {!editingEntryId && (
+                          <div className="flex items-center gap-3 mb-4 p-3 rounded-2xl bg-white/5 border border-white/10">
+                            <button
+                              type="button"
+                              onClick={() => setIsSpecial(false)}
+                              className={cn(
+                                "flex-1 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all",
+                                !isSpecial ? "bg-blue-600 text-white" : "text-white/40 hover:text-white"
+                              )}
+                            >
+                              Bloque Estándar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setIsSpecial(true)}
+                              className={cn(
+                                "flex-1 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all",
+                                isSpecial ? "bg-red-600 text-white" : "text-white/40 hover:text-white"
+                              )}
+                            >
+                              Hora Reloj (EF)
+                            </button>
+                          </div>
+                        )}
+
                         {editingEntryId && (
                           <div className="space-y-2">
                             <label className="text-xs font-bold uppercase tracking-widest text-white/40">Estado</label>
@@ -670,22 +733,63 @@ export const Dashboard: React.FC = () => {
                         )}
                         <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-2">
-                            <label className="text-xs font-bold uppercase tracking-widest text-white/40">Bloque Horario</label>
-                            <select 
-                              required
-                              className="w-full rounded-xl border border-white/10 bg-zinc-100 p-3 text-sm text-zinc-900 font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                              value={newEntry.block_id}
-                              onChange={e => setNewEntry({...newEntry, block_id: e.target.value})}
-                            >
-                              <option value="" className="text-zinc-500">Seleccionar...</option>
-                              {data?.blocks
-                                .filter(b => b.day_of_week === selectedDay && b.shift === selectedShift)
-                                .map(b => (
-                                  <option key={b.id} value={b.id} className="text-zinc-900">{b.block_number}° - {b.start_time}</option>
-                                ))
-                              }
-                            </select>
+                            <label className="text-xs font-bold uppercase tracking-widest text-white/40">
+                              {isSpecial ? 'Hora Inicio' : 'Bloque Horario'}
+                            </label>
+                            {isSpecial ? (
+                              <input 
+                                type="time"
+                                required
+                                className="w-full rounded-xl border border-white/10 bg-zinc-100 p-3 text-sm text-zinc-900 font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                                value={newEntry.start_time || ''}
+                                onChange={e => setNewEntry({...newEntry, start_time: e.target.value})}
+                              />
+                            ) : (
+                              <select 
+                                required
+                                className="w-full rounded-xl border border-white/10 bg-zinc-100 p-3 text-sm text-zinc-900 font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                                value={newEntry.block_id}
+                                onChange={e => setNewEntry({...newEntry, block_id: e.target.value})}
+                              >
+                                <option value="" className="text-zinc-500">Seleccionar...</option>
+                                {data?.blocks
+                                  .filter(b => b.day_of_week === selectedDay && b.shift === selectedShift)
+                                  .map(b => (
+                                    <option key={b.id} value={b.id} className="text-zinc-900">{b.block_number}° - {b.start_time}</option>
+                                  ))
+                                }
+                              </select>
+                            )}
                           </div>
+                          <div className="space-y-2">
+                            <label className="text-xs font-bold uppercase tracking-widest text-white/40">
+                              {isSpecial ? 'Hora Fin' : 'Curso'}
+                            </label>
+                            {isSpecial ? (
+                              <input 
+                                type="time"
+                                required
+                                className="w-full rounded-xl border border-white/10 bg-zinc-100 p-3 text-sm text-zinc-900 font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                                value={newEntry.end_time || ''}
+                                onChange={e => setNewEntry({...newEntry, end_time: e.target.value})}
+                              />
+                            ) : (
+                              <select 
+                                required
+                                className="w-full rounded-xl border border-white/10 bg-zinc-100 p-3 text-sm text-zinc-900 font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                                value={newEntry.course_id}
+                                onChange={e => setNewEntry({...newEntry, course_id: e.target.value})}
+                              >
+                                <option value="" className="text-zinc-500">Seleccionar...</option>
+                                {data?.courses.filter(c => c.shift === selectedShift).map(c => (
+                                  <option key={c.id} value={c.id} className="text-zinc-900">{c.year}° {c.section}°</option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        </div>
+
+                        {isSpecial && (
                           <div className="space-y-2">
                             <label className="text-xs font-bold uppercase tracking-widest text-white/40">Curso</label>
                             <select 
@@ -700,7 +804,7 @@ export const Dashboard: React.FC = () => {
                               ))}
                             </select>
                           </div>
-                        </div>
+                        )}
 
                         <div className="space-y-2">
                           <label className="text-xs font-bold uppercase tracking-widest text-white/40">Asignatura</label>

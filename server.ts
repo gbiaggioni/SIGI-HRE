@@ -114,6 +114,22 @@ db.exec(`
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
     FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE
   );
+
+  CREATE TABLE IF NOT EXISTS special_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id INTEGER NOT NULL,
+    subject_id INTEGER NOT NULL,
+    teacher_id INTEGER NOT NULL,
+    room_id INTEGER NOT NULL,
+    day_of_week INTEGER NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL,
+    status TEXT DEFAULT 'active',
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+    FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
+    FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+    FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
+  );
 `);
 
 // Seed initial data if empty
@@ -182,6 +198,7 @@ if (subjectCount.count === 0) {
   insertSubject.run("Lengua y Literatura", "#10b981");
   insertSubject.run("Ciencias Sociales", "#f59e0b");
   insertSubject.run("Música", "#8b5cf6");
+  insertSubject.run("Educación Física", "#ef4444");
 }
 
 if (db.prepare("SELECT COUNT(*) as count FROM rooms").get().count === 0) {
@@ -222,6 +239,25 @@ if (db.prepare("SELECT COUNT(*) as count FROM schedule_blocks").get().count === 
     afternoonTimes.forEach((time, idx) => insertBlock.run("Tarde", day, time.start, time.end, idx + 1));
     nightTimes.forEach((time, idx) => insertBlock.run("Noche", day, time.start, time.end, idx + 1));
   });
+}
+
+// Ensure Educación Física blocks exist (Block 10)
+const efBlockCount = db.prepare("SELECT COUNT(*) as count FROM schedule_blocks WHERE block_number = 10").get() as { count: number };
+if (efBlockCount.count === 0) {
+  console.log("Adding special EF blocks...");
+  const insertBlock = db.prepare("INSERT INTO schedule_blocks (shift, day_of_week, start_time, end_time, block_number) VALUES (?, ?, ?, ?, ?)");
+  const days = [1, 2, 3, 4, 5];
+  days.forEach(day => {
+    insertBlock.run("Mañana", day, "12:40", "13:40", 10);
+    insertBlock.run("Tarde", day, "18:30", "19:30", 10);
+    insertBlock.run("Noche", day, "22:20", "23:20", 10);
+  });
+}
+
+// Ensure Educación Física subject exists
+const efSubject = db.prepare("SELECT id FROM subjects WHERE name = 'Educación Física'").get();
+if (!efSubject) {
+  db.prepare("INSERT INTO subjects (name, color) VALUES (?, ?)").run("Educación Física", "#ef4444");
 }
 
 // Seed some licenses for testing
@@ -323,6 +359,16 @@ async function startServer() {
       JOIN rooms r ON e.room_id = r.id
     `).all() as any[];
 
+    const specialEntries = db.prepare(`
+      SELECT se.*, t.name as teacher_name, s.name as subject_name, s.color as subject_color, r.name as room_name,
+             c.year, c.section, c.modality
+      FROM special_entries se
+      JOIN teachers t ON se.teacher_id = t.id
+      JOIN subjects s ON se.subject_id = s.id
+      JOIN rooms r ON se.room_id = r.id
+      JOIN courses c ON se.course_id = c.id
+    `).all() as any[];
+
     // Fetch teacher chain for each entry
     const entriesWithChain = entries.map(entry => {
       const chain = db.prepare(`
@@ -335,7 +381,20 @@ async function startServer() {
       return { ...entry, teacher_chain: chain };
     });
 
-    res.json({ teachers, courses, subjects, rooms, licenses, blocks, entries: entriesWithChain });
+    res.json({ teachers, courses, subjects, rooms, licenses, blocks, entries: entriesWithChain, specialEntries });
+  });
+
+  // --- SPECIAL ENTRIES CRUD ---
+  app.post("/api/special-entries", (req, res) => {
+    const { course_id, subject_id, teacher_id, room_id, day_of_week, start_time, end_time } = req.body;
+    const stmt = db.prepare("INSERT INTO special_entries (course_id, subject_id, teacher_id, room_id, day_of_week, start_time, end_time) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    const result = stmt.run(course_id, subject_id, teacher_id, room_id, day_of_week, start_time, end_time);
+    res.json({ id: result.lastInsertRowid });
+  });
+
+  app.delete("/api/special-entries/:id", (req, res) => {
+    const result = db.prepare("DELETE FROM special_entries WHERE id = ?").run(req.params.id);
+    res.json({ changes: result.changes });
   });
 
   // --- MODALITIES CRUD ---
