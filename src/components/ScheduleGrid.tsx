@@ -1,6 +1,6 @@
 import React from 'react';
 import { cn } from '../lib/utils';
-import { ScheduleEntry, ScheduleBlock, Course, SpecialEntry } from '../types';
+import { ScheduleEntry, ScheduleBlock, Course, SpecialEntry, User } from '../types';
 
 import { Edit2, Trash2, AlertTriangle, Clock } from 'lucide-react';
 
@@ -12,6 +12,7 @@ interface ScheduleGridProps {
   selectedShift: string;
   selectedDay: number;
   viewMode: 'shift' | 'general';
+  user: User;
   onEditEntry?: (entry: ScheduleEntry) => void;
   onDeleteEntry?: (id: number) => void;
   onDeleteSpecialEntry?: (id: number) => void;
@@ -25,6 +26,7 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
   selectedShift,
   selectedDay,
   viewMode,
+  user,
   onEditEntry,
   onDeleteEntry,
   onDeleteSpecialEntry,
@@ -122,26 +124,30 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
                             <span>{entry.subject_name}</span>
                           </div>
                           <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity print:hidden">
-                            <button 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onEditEntry?.(entry);
-                              }}
-                              className="p-1 hover:bg-white/20 rounded text-white/70 hover:text-white"
-                              title="Editar"
-                            >
-                              <Edit2 className="h-3 w-3" />
-                            </button>
-                            <button 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDeleteEntry?.(entry.id);
-                              }}
-                              className="p-1 hover:bg-red-500/20 rounded text-white/70 hover:text-red-400"
-                              title="Eliminar"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
+                            {user.can_manage_schedule === 1 && (
+                              <>
+                                <button 
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onEditEntry?.(entry);
+                                  }}
+                                  className="p-1 hover:bg-white/20 rounded text-white/70 hover:text-white"
+                                  title="Editar"
+                                >
+                                  <Edit2 className="h-3 w-3" />
+                                </button>
+                                <button 
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDeleteEntry?.(entry.id);
+                                  }}
+                                  className="p-1 hover:bg-red-500/20 rounded text-white/70 hover:text-red-400"
+                                  title="Eliminar"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
                         <div className="text-xs text-white/80 flex items-center gap-1 print:text-black/70">
@@ -217,12 +223,14 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
                           <p className="text-[10px] font-black text-white print:text-black" style={{ color: se.subject_color }}>
                             {se.subject_name}
                           </p>
-                          <button 
-                            onClick={() => onDeleteSpecialEntry?.(se.id)}
-                            className="opacity-0 group-hover:opacity-100 transition-opacity text-white/30 hover:text-red-400 print:hidden"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
+                          {user.can_manage_schedule === 1 && (
+                            <button 
+                              onClick={() => onDeleteSpecialEntry?.(se.id)}
+                              className="opacity-0 group-hover:opacity-100 transition-opacity text-white/30 hover:text-red-400 print:hidden"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
                         </div>
                         <p className="text-[11px] font-bold text-white print:text-black">{se.start_time} - {se.end_time}</p>
                         <p className="text-[9px] text-white/60 truncate print:text-black/60">{se.teacher_name}</p>

@@ -1,3 +1,31 @@
+export interface Role {
+  id: number;
+  name: string;
+  description: string;
+  can_manage_users: number;
+  can_manage_teachers: number;
+  can_manage_courses: number;
+  can_manage_rooms: number;
+  can_manage_schedule: number;
+  can_manage_licenses: number;
+  can_view_reports: number;
+}
+
+export interface User {
+  id: number;
+  username: string;
+  role_id: number;
+  role: string;
+  name: string;
+  can_manage_users: number;
+  can_manage_teachers: number;
+  can_manage_courses: number;
+  can_manage_rooms: number;
+  can_manage_schedule: number;
+  can_manage_licenses: number;
+  can_view_reports: number;
+}
+
 export interface Teacher {
   id: number;
   name: string;

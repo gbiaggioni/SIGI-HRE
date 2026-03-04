@@ -1,22 +1,33 @@
 import React, { useState, useEffect } from 'react';
-import { Room } from '../types';
+import { Room, User } from '../types';
 import { cn } from '../lib/utils';
 import { Plus, Search, Edit2, Trash2, Check, X, MapPin } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface RoomManagementProps {
   onRefresh?: () => void;
+  user: User;
+  token: string;
 }
 
-export const RoomManagement: React.FC<RoomManagementProps> = ({ onRefresh }) => {
+export const RoomManagement: React.FC<RoomManagementProps> = ({ onRefresh, user, token }) => {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formData, setFormData] = useState<Partial<Room>>({});
   const [showAddModal, setShowAddModal] = useState(false);
 
+  const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
+    const headers = {
+      ...options.headers,
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    };
+    return fetch(url, { ...options, headers });
+  };
+
   const fetchRooms = async () => {
-    const res = await fetch('/api/rooms');
+    const res = await fetchWithAuth('/api/rooms');
     const data = await res.json();
     setRooms(data);
     setLoading(false);
@@ -27,9 +38,8 @@ export const RoomManagement: React.FC<RoomManagementProps> = ({ onRefresh }) => 
   }, []);
 
   const handleSave = async (id: number) => {
-    await fetch(`/api/rooms/${id}`, {
+    await fetchWithAuth(`/api/rooms/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(formData)
     });
     setEditingId(null);
@@ -39,7 +49,7 @@ export const RoomManagement: React.FC<RoomManagementProps> = ({ onRefresh }) => 
 
   const handleDelete = async (id: number) => {
     if (confirm('¿Estás seguro de eliminar esta aula?')) {
-      await fetch(`/api/rooms/${id}`, { method: 'DELETE' });
+      await fetchWithAuth(`/api/rooms/${id}`, { method: 'DELETE' });
       fetchRooms();
       if (onRefresh) onRefresh();
     }
@@ -47,9 +57,8 @@ export const RoomManagement: React.FC<RoomManagementProps> = ({ onRefresh }) => 
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch('/api/rooms', {
+    await fetchWithAuth('/api/rooms', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(formData)
     });
     setShowAddModal(false);
@@ -61,13 +70,15 @@ export const RoomManagement: React.FC<RoomManagementProps> = ({ onRefresh }) => 
   return (
     <div className="space-y-6">
       <div className="flex justify-end">
-        <button 
-          onClick={() => { setShowAddModal(true); setFormData({ active: 1, capacity: 30 }); }}
-          className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-blue-600/20 hover:bg-blue-500 transition-all"
-        >
-          <MapPin className="h-4 w-4" />
-          Nueva Aula
-        </button>
+        {user.role === 'Dirección' && (
+          <button 
+            onClick={() => { setShowAddModal(true); setFormData({ active: 1, capacity: 30 }); }}
+            className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-blue-600/20 hover:bg-blue-500 transition-all"
+          >
+            <MapPin className="h-4 w-4" />
+            Nueva Aula
+          </button>
+        )}
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-black/20 backdrop-blur-sm">
@@ -121,8 +132,12 @@ export const RoomManagement: React.FC<RoomManagementProps> = ({ onRefresh }) => 
                       </>
                     ) : (
                       <>
-                        <button onClick={() => { setEditingId(room.id); setFormData(room); }} className="text-white/30 hover:text-white"><Edit2 className="h-4 w-4" /></button>
-                        <button onClick={() => handleDelete(room.id)} className="text-white/30 hover:text-red-400"><Trash2 className="h-4 w-4" /></button>
+                        {user.role === 'Dirección' && (
+                          <button onClick={() => { setEditingId(room.id); setFormData(room); }} className="text-white/30 hover:text-white"><Edit2 className="h-4 w-4" /></button>
+                        )}
+                        {user.role === 'Dirección' && (
+                          <button onClick={() => handleDelete(room.id)} className="text-white/30 hover:text-red-400"><Trash2 className="h-4 w-4" /></button>
+                        )}
                       </>
                     )}
                   </div>

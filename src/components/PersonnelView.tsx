@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { 
   Search, 
   Filter, 
-  User, 
+  User as UserIcon, 
   BookOpen, 
   Clock, 
   Calendar as CalendarIcon,
@@ -15,16 +15,18 @@ import {
   X,
   Printer
 } from 'lucide-react';
-import { DashboardData, Teacher, ScheduleEntry, Course, Subject, License } from '../types';
+import { DashboardData, Teacher, ScheduleEntry, Course, Subject, License, User } from '../types';
 import { cn } from '../lib/utils';
 import { CustomModal } from './ui/CustomModal';
 
 interface PersonnelViewProps {
   data: DashboardData | null;
   onRefresh?: () => void;
+  user: User;
+  token: string;
 }
 
-export const PersonnelView: React.FC<PersonnelViewProps> = ({ data, onRefresh }) => {
+export const PersonnelView: React.FC<PersonnelViewProps> = ({ data, onRefresh, user, token }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedShift, setSelectedShift] = useState<string>('Todos');
   const [expandedTeacher, setExpandedTeacher] = useState<number | null>(null);
@@ -46,10 +48,19 @@ export const PersonnelView: React.FC<PersonnelViewProps> = ({ data, onRefresh })
 
   const shifts = ['Todos', 'Mañana', 'Tarde', 'Noche'];
 
+  const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
+    const headers = {
+      ...options.headers,
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    };
+    return fetch(url, { ...options, headers });
+  };
+
   const fetchLicenseReport = async () => {
     setLoadingReport(true);
     try {
-      const response = await fetch('/api/reports/licenses-pending-substitute');
+      const response = await fetchWithAuth('/api/reports/licenses-pending-substitute');
       const result = await response.json();
       setLicenseReport(result);
     } catch (error) {
@@ -62,9 +73,8 @@ export const PersonnelView: React.FC<PersonnelViewProps> = ({ data, onRefresh })
   const handleCreateLicense = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const response = await fetch('/api/licenses', {
+      const response = await fetchWithAuth('/api/licenses', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newLicense)
       });
       if (response.ok) {
@@ -85,7 +95,7 @@ export const PersonnelView: React.FC<PersonnelViewProps> = ({ data, onRefresh })
       type: 'confirm',
       onConfirm: async () => {
         try {
-          const response = await fetch(`/api/licenses/${id}`, { method: 'DELETE' });
+          const response = await fetchWithAuth(`/api/licenses/${id}`, { method: 'DELETE' });
           if (response.ok) {
             const result = await response.json();
             
@@ -295,13 +305,15 @@ export const PersonnelView: React.FC<PersonnelViewProps> = ({ data, onRefresh })
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            onClick={() => setShowLicenseModal(true)}
-            className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-red-600/20 transition-all hover:bg-red-700"
-          >
-            <Plus className="h-4 w-4" />
-            Cargar Licencia
-          </button>
+          {(user.role === 'Dirección' || user.role === 'Administrativo') && (
+            <button
+              onClick={() => setShowLicenseModal(true)}
+              className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-red-600/20 transition-all hover:bg-red-700"
+            >
+              <Plus className="h-4 w-4" />
+              Cargar Licencia
+            </button>
+          )}
 
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/30" />
@@ -336,14 +348,14 @@ export const PersonnelView: React.FC<PersonnelViewProps> = ({ data, onRefresh })
         <div className="lg:col-span-2 space-y-4">
           <div className="rounded-2xl border border-white/5 bg-white/5 p-6 backdrop-blur-xl">
             <h3 className="mb-4 flex items-center gap-2 text-sm font-bold uppercase tracking-widest text-white/40">
-              <User className="h-4 w-4" />
+              <UserIcon className="h-4 w-4" />
               Listado de Docentes y Carga Horaria
             </h3>
 
             <div className="space-y-3">
               {teacherStats.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 text-white/20">
-                  <User className="mb-2 h-12 w-12 opacity-20" />
+                  <UserIcon className="mb-2 h-12 w-12 opacity-20" />
                   <p>No se encontraron docentes</p>
                 </div>
               ) : (
@@ -446,14 +458,16 @@ export const PersonnelView: React.FC<PersonnelViewProps> = ({ data, onRefresh })
                                     )}>
                                       {license.status}
                                     </span>
-                                    <button 
-                                      type="button"
-                                      onClick={() => handleDeleteLicense(license.id)}
-                                      className="text-white/40 hover:text-red-500 transition-colors cursor-pointer"
-                                      title="Eliminar Licencia"
-                                    >
-                                      <Trash2 className="h-4 w-4" />
-                                    </button>
+                                    {(user.role === 'Dirección' || user.role === 'Administrativo') && (
+                                      <button 
+                                        type="button"
+                                        onClick={() => handleDeleteLicense(license.id)}
+                                        className="text-white/40 hover:text-red-500 transition-colors cursor-pointer"
+                                        title="Eliminar Licencia"
+                                      >
+                                        <Trash2 className="h-4 w-4" />
+                                      </button>
+                                    )}
                                   </div>
                                 </div>
                               ))

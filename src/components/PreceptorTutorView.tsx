@@ -1,21 +1,24 @@
 import React, { useState, useMemo } from 'react';
 import { 
   Search, 
-  User, 
+  User as UserIcon, 
   BookOpen, 
   Filter,
   Users,
   ShieldCheck,
   GraduationCap
 } from 'lucide-react';
-import { DashboardData, Course } from '../types';
+import { DashboardData, Course, User } from '../types';
 import { cn } from '../lib/utils';
 
 interface PreceptorTutorViewProps {
   data: DashboardData | null;
+  user: User;
+  token: string;
+  onRefresh?: () => void;
 }
 
-export const PreceptorTutorView: React.FC<PreceptorTutorViewProps> = ({ data }) => {
+export const PreceptorTutorView: React.FC<PreceptorTutorViewProps> = ({ data, user, token, onRefresh }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedShift, setSelectedShift] = useState<string>('Todos');
 

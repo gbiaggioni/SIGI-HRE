@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Teacher } from '../types';
+import { Teacher, User } from '../types';
 import { cn } from '../lib/utils';
 import { Plus, Search, Edit2, Trash2, Check, X, UserPlus, Upload, FileText } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -7,9 +7,11 @@ import { CustomModal } from './ui/CustomModal';
 
 interface TeacherManagementProps {
   onRefresh?: () => void;
+  user: User;
+  token: string;
 }
 
-export const TeacherManagement: React.FC<TeacherManagementProps> = ({ onRefresh }) => {
+export const TeacherManagement: React.FC<TeacherManagementProps> = ({ onRefresh, user, token }) => {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -22,8 +24,17 @@ export const TeacherManagement: React.FC<TeacherManagementProps> = ({ onRefresh 
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
+  const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
+    const headers = {
+      ...options.headers,
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    };
+    return fetch(url, { ...options, headers });
+  };
+
   const fetchTeachers = async () => {
-    const res = await fetch('/api/teachers');
+    const res = await fetchWithAuth('/api/teachers');
     const data = await res.json();
     setTeachers(data);
     setLoading(false);
@@ -34,9 +45,8 @@ export const TeacherManagement: React.FC<TeacherManagementProps> = ({ onRefresh 
   }, []);
 
   const handleSave = async (id: number) => {
-    await fetch(`/api/teachers/${id}`, {
+    await fetchWithAuth(`/api/teachers/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(formData)
     });
     setEditingId(null);
@@ -53,7 +63,7 @@ export const TeacherManagement: React.FC<TeacherManagementProps> = ({ onRefresh 
       onConfirm: async () => {
         try {
           console.log(`Deleting teacher with ID: ${id}`);
-          const res = await fetch(`/api/teachers/${id}`, { method: 'DELETE' });
+          const res = await fetchWithAuth(`/api/teachers/${id}`, { method: 'DELETE' });
           if (!res.ok) throw new Error('Failed to delete teacher');
           const result = await res.json();
           console.log('Delete result:', result);
@@ -84,9 +94,8 @@ export const TeacherManagement: React.FC<TeacherManagementProps> = ({ onRefresh 
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch('/api/teachers', {
+    await fetchWithAuth('/api/teachers', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(formData)
     });
     setShowAddModal(false);
@@ -103,9 +112,8 @@ export const TeacherManagement: React.FC<TeacherManagementProps> = ({ onRefresh 
       type: 'confirm',
       onConfirm: async () => {
         try {
-          const res = await fetch('/api/teachers/bulk-delete', {
+          const res = await fetchWithAuth('/api/teachers/bulk-delete', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ids: selectedIds })
           });
           if (res.ok) {
@@ -136,9 +144,8 @@ export const TeacherManagement: React.FC<TeacherManagementProps> = ({ onRefresh 
     reader.onload = async (event) => {
       const csvData = event.target?.result as string;
       try {
-        const res = await fetch('/api/teachers/import', {
+        const res = await fetchWithAuth('/api/teachers/import', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ csvData })
         });
         if (res.ok) {
@@ -193,7 +200,7 @@ export const TeacherManagement: React.FC<TeacherManagementProps> = ({ onRefresh 
           />
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {selectedIds.length > 0 && (
+          {(user.role === 'Dirección' || user.role === 'Administrativo') && selectedIds.length > 0 && (
             <button 
               onClick={handleBulkDelete}
               className="flex items-center gap-2 rounded-xl bg-red-600/20 px-4 py-2 text-sm font-bold text-red-400 hover:bg-red-600 hover:text-white transition-all"
@@ -202,18 +209,22 @@ export const TeacherManagement: React.FC<TeacherManagementProps> = ({ onRefresh 
               Borrar ({selectedIds.length})
             </button>
           )}
-          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-bold text-white/70 hover:bg-white/10 transition-all">
-            <Upload className="h-4 w-4" />
-            Importar (;)
-            <input type="file" accept=".txt,.csv" className="hidden" onChange={handleImport} />
-          </label>
-          <button 
-            onClick={() => { setShowAddModal(true); setFormData({ active: 1 }); }}
-            className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-blue-600/20 hover:bg-blue-500 transition-all"
-          >
-            <UserPlus className="h-4 w-4" />
-            Nuevo Docente
-          </button>
+          {(user.role === 'Dirección' || user.role === 'Administrativo') && (
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-bold text-white/70 hover:bg-white/10 transition-all">
+              <Upload className="h-4 w-4" />
+              Importar (;)
+              <input type="file" accept=".txt,.csv" className="hidden" onChange={handleImport} />
+            </label>
+          )}
+          {(user.role === 'Dirección' || user.role === 'Administrativo') && (
+            <button 
+              onClick={() => { setShowAddModal(true); setFormData({ active: 1 }); }}
+              className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-blue-600/20 hover:bg-blue-500 transition-all"
+            >
+              <UserPlus className="h-4 w-4" />
+              Nuevo Docente
+            </button>
+          )}
         </div>
       </div>
 
@@ -323,18 +334,22 @@ export const TeacherManagement: React.FC<TeacherManagementProps> = ({ onRefresh 
                       </>
                     ) : (
                       <>
-                        <button onClick={() => { setEditingId(teacher.id); setFormData(teacher); }} className="text-white/30 hover:text-white"><Edit2 className="h-4 w-4" /></button>
-                        <button 
-                          type="button"
-                          onClick={() => {
-                            console.log('Delete button clicked for teacher:', teacher.id);
-                            handleDelete(teacher.id);
-                          }} 
-                          className="text-white/40 hover:text-red-500 transition-colors p-1 cursor-pointer"
-                          title="Eliminar Docente"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {(user.role === 'Dirección' || user.role === 'Administrativo') && (
+                          <button onClick={() => { setEditingId(teacher.id); setFormData(teacher); }} className="text-white/30 hover:text-white"><Edit2 className="h-4 w-4" /></button>
+                        )}
+                        {(user.role === 'Dirección' || user.role === 'Administrativo') && (
+                          <button 
+                            type="button"
+                            onClick={() => {
+                              console.log('Delete button clicked for teacher:', teacher.id);
+                              handleDelete(teacher.id);
+                            }} 
+                            className="text-white/40 hover:text-red-500 transition-colors p-1 cursor-pointer"
+                            title="Eliminar Docente"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </>
                     )}
                   </div>

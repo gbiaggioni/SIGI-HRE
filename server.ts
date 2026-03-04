@@ -1,9 +1,13 @@
-import express from "express";
+import express, { Request, Response, NextFunction } from "express";
 import { createServer as createViteServer } from "vite";
 import Database from "better-sqlite3";
 import { WebSocketServer, WebSocket } from "ws";
 import path from "path";
 import fs from "fs";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+
+const JWT_SECRET = process.env.JWT_SECRET || "sigi_hre_secret_key_2026";
 
 const db = new Database("sigi_hre.db");
 db.pragma('foreign_keys = ON');
@@ -98,6 +102,28 @@ db.exec(`
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
+  CREATE TABLE IF NOT EXISTS roles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    description TEXT,
+    can_manage_users INTEGER DEFAULT 0,
+    can_manage_teachers INTEGER DEFAULT 0,
+    can_manage_courses INTEGER DEFAULT 0,
+    can_manage_rooms INTEGER DEFAULT 0,
+    can_manage_schedule INTEGER DEFAULT 0,
+    can_manage_licenses INTEGER DEFAULT 0,
+    can_view_reports INTEGER DEFAULT 1
+  );
+
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    role_id INTEGER,
+    name TEXT NOT NULL,
+    FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE SET NULL
+  );
+
   CREATE TABLE IF NOT EXISTS modalities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT UNIQUE NOT NULL
@@ -132,11 +158,68 @@ db.exec(`
   );
 `);
 
-// Seed initial data if empty
-const teacherCount = db.prepare("SELECT COUNT(*) as count FROM teachers").get() as { count: number };
-const subjectCount = db.prepare("SELECT COUNT(*) as count FROM subjects").get() as { count: number };
-const modalityCount = db.prepare("SELECT COUNT(*) as count FROM modalities").get() as { count: number };
+// Migration: Update users table to use role_id instead of role string
+try {
+  const tableInfo = db.prepare("PRAGMA table_info(users)").all() as any[];
+  const hasRoleId = tableInfo.some(col => col.name === 'role_id');
+  const hasRoleStr = tableInfo.some(col => col.name === 'role');
+  
+  if (!hasRoleId) {
+    console.log("Migrating users table to role_id...");
+    db.prepare("ALTER TABLE users ADD COLUMN role_id INTEGER REFERENCES roles(id)").run();
+  }
 
+  // Always ensure roles exist before linking
+  const existingRolesCount = db.prepare("SELECT COUNT(*) as count FROM roles").get() as { count: number };
+  if (existingRolesCount.count === 0) {
+    console.log("Seeding roles...");
+    const insertRole = db.prepare(`
+      INSERT INTO roles (name, description, can_manage_users, can_manage_teachers, can_manage_courses, can_manage_rooms, can_manage_schedule, can_manage_licenses, can_view_reports)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insertRole.run("Dirección", "Acceso total al sistema", 1, 1, 1, 1, 1, 1, 1);
+    insertRole.run("Administrativo", "Gestión de personal y horarios", 0, 1, 0, 0, 1, 1, 1);
+    insertRole.run("Preceptor", "Consulta y reportes de alumnos", 0, 0, 0, 0, 0, 0, 1);
+  }
+
+  const roles = db.prepare("SELECT id, name FROM roles").all() as any[];
+  const dirRole = roles.find(r => r.name === "Dirección")?.id;
+  const adminRole = roles.find(r => r.name === "Administrativo")?.id;
+  const precRole = roles.find(r => r.name === "Preceptor")?.id;
+
+  if (hasRoleStr) {
+    db.prepare("UPDATE users SET role_id = ? WHERE role = 'Dirección' AND role_id IS NULL").run(dirRole);
+    db.prepare("UPDATE users SET role_id = ? WHERE role = 'Administrativo' AND role_id IS NULL").run(adminRole);
+    db.prepare("UPDATE users SET role_id = ? WHERE role = 'Preceptor' AND role_id IS NULL").run(precRole);
+  }
+
+  // Ensure default users have role_id even if they existed without it
+  db.prepare("UPDATE users SET role_id = ? WHERE username = 'director' AND role_id IS NULL").run(dirRole);
+  db.prepare("UPDATE users SET role_id = ? WHERE username = 'admin' AND role_id IS NULL").run(adminRole);
+  db.prepare("UPDATE users SET role_id = ? WHERE username = 'preceptor' AND role_id IS NULL").run(precRole);
+
+} catch (e) {
+  console.error("Migration error:", e);
+}
+
+// Seed initial users if empty
+const userCount = db.prepare("SELECT COUNT(*) as count FROM users").get() as { count: number };
+if (userCount.count === 0) {
+  console.log("Seeding users...");
+  const roles = db.prepare("SELECT id, name FROM roles").all() as any[];
+  const dirRole = roles.find(r => r.name === "Dirección")?.id;
+  const adminRole = roles.find(r => r.name === "Administrativo")?.id;
+  const precRole = roles.find(r => r.name === "Preceptor")?.id;
+
+  const insertUser = db.prepare("INSERT INTO users (username, password, role_id, name) VALUES (?, ?, ?, ?)");
+  const salt = bcrypt.genSaltSync(10);
+  
+  insertUser.run("director", bcrypt.hashSync("director123", salt), dirRole, "Director General");
+  insertUser.run("admin", bcrypt.hashSync("admin123", salt), adminRole, "Admin de Personal");
+  insertUser.run("preceptor", bcrypt.hashSync("preceptor123", salt), precRole, "Preceptor de Turno");
+}
+
+const modalityCount = db.prepare("SELECT COUNT(*) as count FROM modalities").get() as any;
 if (modalityCount.count === 0) {
   console.log("Seeding modalities...");
   const insertModality = db.prepare("INSERT INTO modalities (name) VALUES (?)");
@@ -145,6 +228,7 @@ if (modalityCount.count === 0) {
   });
 }
 
+const teacherCount = db.prepare("SELECT COUNT(*) as count FROM teachers").get() as any;
 if (teacherCount.count === 0) {
   console.log("Seeding teachers...");
   const insertTeacher = db.prepare("INSERT INTO teachers (name, email, specialty, active) VALUES (?, ?, ?, ?)");
@@ -190,6 +274,7 @@ if (db.prepare("SELECT COUNT(*) as count FROM courses").get().count === 0) {
   }
 }
 
+const subjectCount = db.prepare("SELECT COUNT(*) as count FROM subjects").get() as any;
 if (subjectCount.count === 0) {
   console.log("Seeding subjects...");
   const insertSubject = db.prepare("INSERT INTO subjects (name, color) VALUES (?, ?)");
@@ -311,8 +396,170 @@ async function startServer() {
 
   app.use(express.json());
 
+  // --- AUTH MIDDLEWARE ---
+  const authenticateToken = (req: Request, res: Response, next: NextFunction) => {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.split(' ')[1];
+
+    if (!token) return res.status(401).json({ error: "No autorizado" });
+
+    jwt.verify(token, JWT_SECRET, (err: any, decoded: any) => {
+      if (err) return res.status(403).json({ error: "Sesión expirada" });
+      
+      // Fetch fresh user data with permissions
+      const user = db.prepare(`
+        SELECT u.id, u.username, u.name, r.name as role,
+               r.can_manage_users, r.can_manage_teachers, r.can_manage_courses,
+               r.can_manage_rooms, r.can_manage_schedule, r.can_manage_licenses,
+               r.can_view_reports
+        FROM users u 
+        JOIN roles r ON u.role_id = r.id 
+        WHERE u.id = ?
+      `).get(decoded.id) as any;
+
+      if (!user) return res.status(403).json({ error: "Usuario no encontrado" });
+      
+      (req as any).user = user;
+      next();
+    });
+  };
+
+  const authorizePermission = (permission: string) => {
+    return (req: Request, res: Response, next: NextFunction) => {
+      const user = (req as any).user;
+      if (!user || user[permission] !== 1) {
+        return res.status(403).json({ error: "No tienes permisos para esta acción" });
+      }
+      next();
+    };
+  };
+
+  // --- AUTH ENDPOINTS ---
+  app.post("/api/auth/login", (req, res) => {
+    const { username, password } = req.body;
+    const user = db.prepare(`
+      SELECT u.id, u.username, u.password, u.name, r.name as role,
+             r.can_manage_users, r.can_manage_teachers, r.can_manage_courses,
+             r.can_manage_rooms, r.can_manage_schedule, r.can_manage_licenses,
+             r.can_view_reports
+      FROM users u 
+      JOIN roles r ON u.role_id = r.id 
+      WHERE u.username = ?
+    `).get(username) as any;
+
+    if (!user || !bcrypt.compareSync(password, user.password)) {
+      return res.status(401).json({ error: "Usuario o contraseña incorrectos" });
+    }
+
+    const token = jwt.sign(
+      { id: user.id, username: user.username },
+      JWT_SECRET,
+      { expiresIn: '24h' }
+    );
+
+    res.json({ token, user: { id: user.id, username: user.username, role: user.role, name: user.name } });
+  });
+
+  app.get("/api/auth/me", authenticateToken, (req, res) => {
+    res.json({ user: (req as any).user });
+  });
+
+  // --- USER MANAGEMENT ENDPOINTS ---
+  app.get("/api/users", authenticateToken, authorizePermission('can_manage_users'), (req, res) => {
+    const users = db.prepare(`
+      SELECT u.id, u.username, u.name, u.role_id, r.name as role 
+      FROM users u 
+      JOIN roles r ON u.role_id = r.id
+    `).all();
+    res.json(users);
+  });
+
+  app.post("/api/users", authenticateToken, authorizePermission('can_manage_users'), (req, res) => {
+    const { username, password, role_id, name } = req.body;
+    if (!username || !password || !role_id || !name) {
+      return res.status(400).json({ error: "Todos los campos son obligatorios" });
+    }
+    try {
+      const salt = bcrypt.genSaltSync(10);
+      const hashedPassword = bcrypt.hashSync(password, salt);
+      const result = db.prepare("INSERT INTO users (username, password, role_id, name) VALUES (?, ?, ?, ?)")
+        .run(username, hashedPassword, role_id, name);
+      res.json({ id: result.lastInsertRowid, username, role_id, name });
+    } catch (err) {
+      res.status(400).json({ error: "El nombre de usuario ya existe" });
+    }
+  });
+
+  app.put("/api/users/:id", authenticateToken, authorizePermission('can_manage_users'), (req, res) => {
+    const { username, password, role_id, name } = req.body;
+    const userId = req.params.id;
+    
+    try {
+      if (password) {
+        const salt = bcrypt.genSaltSync(10);
+        const hashedPassword = bcrypt.hashSync(password, salt);
+        db.prepare("UPDATE users SET username = ?, password = ?, role_id = ?, name = ? WHERE id = ?")
+          .run(username, hashedPassword, role_id, name, userId);
+      } else {
+        db.prepare("UPDATE users SET username = ?, role_id = ?, name = ? WHERE id = ?")
+          .run(username, role_id, name, userId);
+      }
+      res.json({ success: true });
+    } catch (err) {
+      res.status(400).json({ error: "Error al actualizar usuario" });
+    }
+  });
+
+  app.delete("/api/users/:id", authenticateToken, authorizePermission('can_manage_users'), (req, res) => {
+    const userId = req.params.id;
+    const user = (req as any).user;
+    if (user.id === parseInt(userId)) {
+      return res.status(400).json({ error: "No puedes eliminar tu propio usuario" });
+    }
+    
+    db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+    res.json({ success: true });
+  });
+
+  // --- ROLE MANAGEMENT ENDPOINTS ---
+  app.get("/api/roles", authenticateToken, authorizePermission('can_manage_users'), (req, res) => {
+    res.json(db.prepare("SELECT * FROM roles").all());
+  });
+
+  app.post("/api/roles", authenticateToken, authorizePermission('can_manage_users'), (req, res) => {
+    const { name, description, can_manage_users, can_manage_teachers, can_manage_courses, can_manage_rooms, can_manage_schedule, can_manage_licenses, can_view_reports } = req.body;
+    try {
+      const result = db.prepare(`
+        INSERT INTO roles (name, description, can_manage_users, can_manage_teachers, can_manage_courses, can_manage_rooms, can_manage_schedule, can_manage_licenses, can_view_reports)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(name, description, can_manage_users ? 1 : 0, can_manage_teachers ? 1 : 0, can_manage_courses ? 1 : 0, can_manage_rooms ? 1 : 0, can_manage_schedule ? 1 : 0, can_manage_licenses ? 1 : 0, can_view_reports ? 1 : 0);
+      res.json({ id: result.lastInsertRowid });
+    } catch (err) {
+      res.status(400).json({ error: "El rol ya existe" });
+    }
+  });
+
+  app.put("/api/roles/:id", authenticateToken, authorizePermission('can_manage_users'), (req, res) => {
+    const { name, description, can_manage_users, can_manage_teachers, can_manage_courses, can_manage_rooms, can_manage_schedule, can_manage_licenses, can_view_reports } = req.body;
+    db.prepare(`
+      UPDATE roles SET name = ?, description = ?, can_manage_users = ?, can_manage_teachers = ?, can_manage_courses = ?, can_manage_rooms = ?, can_manage_schedule = ?, can_manage_licenses = ?, can_view_reports = ?
+      WHERE id = ?
+    `).run(name, description, can_manage_users ? 1 : 0, can_manage_teachers ? 1 : 0, can_manage_courses ? 1 : 0, can_manage_rooms ? 1 : 0, can_manage_schedule ? 1 : 0, can_manage_licenses ? 1 : 0, can_view_reports ? 1 : 0, req.params.id);
+    res.json({ success: true });
+  });
+
+  app.delete("/api/roles/:id", authenticateToken, authorizePermission('can_manage_users'), (req, res) => {
+    // Check if any user is using this role
+    const count = db.prepare("SELECT COUNT(*) as count FROM users WHERE role_id = ?").get(req.params.id) as { count: number };
+    if (count.count > 0) {
+      return res.status(400).json({ error: "No se puede eliminar un rol que está siendo utilizado por usuarios" });
+    }
+    db.prepare("DELETE FROM roles WHERE id = ?").run(req.params.id);
+    res.json({ success: true });
+  });
+
   // Dashboard Data
-  app.get("/api/dashboard", (req, res) => {
+  app.get("/api/dashboard", authenticateToken, (req, res) => {
     const today = new Date().toISOString().split('T')[0];
     
     // Auto-update statuses based on current date before fetching
@@ -385,23 +632,23 @@ async function startServer() {
   });
 
   // --- SPECIAL ENTRIES CRUD ---
-  app.post("/api/special-entries", (req, res) => {
+  app.post("/api/special-entries", authenticateToken, authorizePermission('can_manage_schedule'), (req, res) => {
     const { course_id, subject_id, teacher_id, room_id, day_of_week, start_time, end_time } = req.body;
     const stmt = db.prepare("INSERT INTO special_entries (course_id, subject_id, teacher_id, room_id, day_of_week, start_time, end_time) VALUES (?, ?, ?, ?, ?, ?, ?)");
     const result = stmt.run(course_id, subject_id, teacher_id, room_id, day_of_week, start_time, end_time);
     res.json({ id: result.lastInsertRowid });
   });
 
-  app.delete("/api/special-entries/:id", (req, res) => {
+  app.delete("/api/special-entries/:id", authenticateToken, authorizePermission('can_manage_schedule'), (req, res) => {
     const result = db.prepare("DELETE FROM special_entries WHERE id = ?").run(req.params.id);
     res.json({ changes: result.changes });
   });
 
   // --- MODALITIES CRUD ---
-  app.get("/api/modalities", (req, res) => {
+  app.get("/api/modalities", authenticateToken, (req, res) => {
     res.json(db.prepare("SELECT * FROM modalities ORDER BY name ASC").all());
   });
-  app.post("/api/modalities", (req, res) => {
+  app.post("/api/modalities", authenticateToken, authorizePermission('can_manage_courses'), (req, res) => {
     const { name } = req.body;
     if (!name) return res.status(400).json({ error: "Nombre requerido" });
     try {
@@ -411,28 +658,28 @@ async function startServer() {
       res.status(400).json({ error: "La modalidad ya existe" });
     }
   });
-  app.delete("/api/modalities/:id", (req, res) => {
+  app.delete("/api/modalities/:id", authenticateToken, authorizePermission('can_manage_courses'), (req, res) => {
     db.prepare("DELETE FROM modalities WHERE id = ?").run(req.params.id);
     res.json({ success: true });
   });
 
   // --- TEACHERS CRUD ---
-  app.get("/api/teachers", (req, res) => {
+  app.get("/api/teachers", authenticateToken, (req, res) => {
     res.json(db.prepare("SELECT * FROM teachers").all());
   });
-  app.post("/api/teachers", (req, res) => {
+  app.post("/api/teachers", authenticateToken, authorizePermission('can_manage_teachers'), (req, res) => {
     const { name, email, phone, specialty, active } = req.body;
     const stmt = db.prepare("INSERT INTO teachers (name, email, phone, specialty, active) VALUES (?, ?, ?, ?, ?)");
     const result = stmt.run(name, email, phone, specialty, active ? 1 : 0);
     res.json({ id: result.lastInsertRowid });
   });
-  app.put("/api/teachers/:id", (req, res) => {
+  app.put("/api/teachers/:id", authenticateToken, authorizePermission('can_manage_teachers'), (req, res) => {
     const { name, email, phone, specialty, active } = req.body;
     db.prepare("UPDATE teachers SET name = ?, email = ?, phone = ?, specialty = ?, active = ? WHERE id = ?")
       .run(name, email, phone, specialty, active ? 1 : 0, req.params.id);
     res.json({ success: true });
   });
-  app.post("/api/teachers/bulk-delete", (req, res) => {
+  app.post("/api/teachers/bulk-delete", authenticateToken, authorizePermission('can_manage_teachers'), (req, res) => {
     const { ids } = req.body;
     if (!ids || !Array.isArray(ids)) return res.status(400).json({ error: "Invalid IDs" });
     const stmt = db.prepare("DELETE FROM teachers WHERE id = ?");
@@ -443,7 +690,7 @@ async function startServer() {
     broadcast({ type: "SCHEDULE_UPDATED", message: "Docentes eliminados" });
     res.json({ success: true, count: ids.length });
   });
-  app.post("/api/teachers/import", (req, res) => {
+  app.post("/api/teachers/import", authenticateToken, authorizePermission('can_manage_teachers'), (req, res) => {
     const { csvData } = req.body;
     if (!csvData) return res.status(400).json({ error: "No data provided" });
     const lines = csvData.split('\n');
@@ -470,7 +717,7 @@ async function startServer() {
     broadcast({ type: "SCHEDULE_UPDATED", message: "Docentes importados" });
     res.json({ success: true, count });
   });
-  app.delete("/api/teachers/:id", (req, res) => {
+  app.delete("/api/teachers/:id", authenticateToken, authorizePermission('can_manage_teachers'), (req, res) => {
     console.log(`DELETE request for teacher ID: ${req.params.id}`);
     try {
       const result = db.prepare("DELETE FROM teachers WHERE id = ?").run(req.params.id);
@@ -484,7 +731,7 @@ async function startServer() {
   });
 
   // --- COURSES CRUD ---
-  app.get("/api/courses", (req, res) => {
+  app.get("/api/courses", authenticateToken, (req, res) => {
     const courses = db.prepare("SELECT * FROM courses").all() as any[];
     const coursesWithStaff = courses.map(course => {
       const staff = db.prepare(`
@@ -499,7 +746,7 @@ async function startServer() {
     res.json(coursesWithStaff);
   });
 
-  app.post("/api/courses", (req, res) => {
+  app.post("/api/courses", authenticateToken, authorizePermission('can_manage_courses'), (req, res) => {
     const { year, section, shift, modality, staff } = req.body;
     const stmt = db.prepare("INSERT INTO courses (year, section, shift, modality) VALUES (?, ?, ?, ?)");
     const result = stmt.run(year, section, shift, modality);
@@ -516,7 +763,7 @@ async function startServer() {
     res.json({ id: courseId });
   });
 
-  app.put("/api/courses/:id", (req, res) => {
+  app.put("/api/courses/:id", authenticateToken, authorizePermission('can_manage_courses'), (req, res) => {
     const { year, section, shift, modality, staff } = req.body;
     const courseId = req.params.id;
     
@@ -535,7 +782,7 @@ async function startServer() {
     }
     res.json({ success: true });
   });
-  app.delete("/api/courses/:id", (req, res) => {
+  app.delete("/api/courses/:id", authenticateToken, authorizePermission('can_manage_courses'), (req, res) => {
     console.log(`DELETE request for course ID: ${req.params.id}`);
     try {
       const result = db.prepare("DELETE FROM courses WHERE id = ?").run(req.params.id);
@@ -549,22 +796,22 @@ async function startServer() {
   });
 
   // --- ROOMS CRUD ---
-  app.get("/api/rooms", (req, res) => {
+  app.get("/api/rooms", authenticateToken, (req, res) => {
     res.json(db.prepare("SELECT * FROM rooms").all());
   });
-  app.post("/api/rooms", (req, res) => {
+  app.post("/api/rooms", authenticateToken, authorizePermission('can_manage_rooms'), (req, res) => {
     const { name, capacity, active } = req.body;
     const stmt = db.prepare("INSERT INTO rooms (name, capacity, active) VALUES (?, ?, ?)");
     const result = stmt.run(name, capacity, active ? 1 : 0);
     res.json({ id: result.lastInsertRowid });
   });
-  app.put("/api/rooms/:id", (req, res) => {
+  app.put("/api/rooms/:id", authenticateToken, authorizePermission('can_manage_rooms'), (req, res) => {
     const { name, capacity, active } = req.body;
     db.prepare("UPDATE rooms SET name = ?, capacity = ?, active = ? WHERE id = ?")
       .run(name, capacity, active ? 1 : 0, req.params.id);
     res.json({ success: true });
   });
-  app.delete("/api/rooms/:id", (req, res) => {
+  app.delete("/api/rooms/:id", authenticateToken, authorizePermission('can_manage_rooms'), (req, res) => {
     try {
       db.prepare("DELETE FROM rooms WHERE id = ?").run(req.params.id);
       broadcast({ type: "SCHEDULE_UPDATED", message: "Aula eliminada" });
@@ -617,10 +864,10 @@ async function startServer() {
     }
   };
 
-  app.get("/api/licenses", (req, res) => {
+  app.get("/api/licenses", authenticateToken, (req, res) => {
     res.json(db.prepare("SELECT * FROM licenses").all());
   });
-  app.post("/api/licenses", (req, res) => {
+  app.post("/api/licenses", authenticateToken, authorizePermission('can_manage_licenses'), (req, res) => {
     const { teacher_id, type, start_date, end_date, status } = req.body;
     const stmt = db.prepare("INSERT INTO licenses (teacher_id, type, start_date, end_date, status) VALUES (?, ?, ?, ?, ?)");
     const result = stmt.run(teacher_id, type, start_date, end_date, status || 'Activa');
@@ -629,7 +876,7 @@ async function startServer() {
     
     res.json({ id: result.lastInsertRowid });
   });
-  app.put("/api/licenses/:id", (req, res) => {
+  app.put("/api/licenses/:id", authenticateToken, authorizePermission('can_manage_licenses'), (req, res) => {
     const { status, type, start_date, end_date } = req.body;
     const license = db.prepare("SELECT teacher_id FROM licenses WHERE id = ?").get(req.params.id) as any;
     if (license) {
@@ -641,7 +888,7 @@ async function startServer() {
       res.status(404).json({ error: "License not found" });
     }
   });
-  app.delete("/api/licenses/:id", (req, res) => {
+  app.delete("/api/licenses/:id", authenticateToken, authorizePermission('can_manage_licenses'), (req, res) => {
     console.log(`DELETE request for license ID: ${req.params.id}`);
     const license = db.prepare("SELECT teacher_id FROM licenses WHERE id = ?").get(req.params.id) as any;
     if (license) {
@@ -656,7 +903,7 @@ async function startServer() {
   });
 
   // --- SCHEDULE ---
-  app.post("/api/schedule", (req, res) => {
+  app.post("/api/schedule", authenticateToken, authorizePermission('can_manage_schedule'), (req, res) => {
     const { block_id, course_id, subject_id, teacher_id, room_id, teacher_chain } = req.body;
 
     // Conflict Detection for the main teacher
@@ -708,7 +955,7 @@ async function startServer() {
     res.json({ id: entryId });
   });
 
-  app.put("/api/schedule/:id", (req, res) => {
+  app.put("/api/schedule/:id", authenticateToken, authorizePermission('can_manage_schedule'), (req, res) => {
     const { block_id, course_id, subject_id, teacher_id, room_id, status, teacher_chain } = req.body;
     
     // Conflict Detection (excluding current entry)
@@ -750,18 +997,18 @@ async function startServer() {
     res.json({ success: true });
   });
 
-  app.delete("/api/schedule/:id", (req, res) => {
+  app.delete("/api/schedule/:id", authenticateToken, authorizePermission('can_manage_schedule'), (req, res) => {
     db.prepare("DELETE FROM schedule_entries WHERE id = ?").run(req.params.id);
     broadcast({ type: "SCHEDULE_UPDATED", message: "Asignación eliminada" });
     res.json({ success: true });
   });
 
-  app.get("/api/notifications", (req, res) => {
+  app.get("/api/notifications", authenticateToken, (req, res) => {
     const notifications = db.prepare("SELECT * FROM notifications ORDER BY created_at DESC LIMIT 20").all();
     res.json(notifications);
   });
 
-  app.get("/api/reports/licenses-pending-substitute", (req, res) => {
+  app.get("/api/reports/licenses-pending-substitute", authenticateToken, authorizePermission('can_manage_licenses'), (req, res) => {
     const query = `
       SELECT 
         t.id as teacher_id,

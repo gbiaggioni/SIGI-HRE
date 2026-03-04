@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Course } from '../types';
+import { Course, User } from '../types';
 import { cn } from '../lib/utils';
 import { Plus, Search, Edit2, Trash2, Check, X, BookOpen, Settings } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -7,9 +7,11 @@ import { CustomModal } from './ui/CustomModal';
 
 interface CourseManagementProps {
   onRefresh?: () => void;
+  user: User;
+  token: string;
 }
 
-export const CourseManagement: React.FC<CourseManagementProps> = ({ onRefresh }) => {
+export const CourseManagement: React.FC<CourseManagementProps> = ({ onRefresh, user, token }) => {
   const [courses, setCourses] = useState<Course[]>([]);
   const [teachers, setTeachers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -23,21 +25,30 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({ onRefresh })
   const [isAlertOpen, setIsAlertOpen] = useState(false);
   const [modalConfig, setModalConfig] = useState({ title: '', message: '', type: 'confirm' as 'confirm' | 'alert', onConfirm: () => {} });
 
+  const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
+    const headers = {
+      ...options.headers,
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    };
+    return fetch(url, { ...options, headers });
+  };
+
   const fetchCourses = async () => {
-    const res = await fetch('/api/courses');
+    const res = await fetchWithAuth('/api/courses');
     const data = await res.json();
     setCourses(data);
     setLoading(false);
   };
 
   const fetchTeachers = async () => {
-    const res = await fetch('/api/teachers');
+    const res = await fetchWithAuth('/api/teachers');
     const data = await res.json();
     setTeachers(data);
   };
 
   const fetchModalities = async () => {
-    const res = await fetch('/api/modalities');
+    const res = await fetchWithAuth('/api/modalities');
     const data = await res.json();
     setModalities(data.map((m: any) => m.name));
   };
@@ -50,9 +61,8 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({ onRefresh })
 
   const handleAddModality = async () => {
     if (!newModalityName.trim()) return;
-    const res = await fetch('/api/modalities', {
+    const res = await fetchWithAuth('/api/modalities', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: newModalityName.trim() })
     });
     if (res.ok) {
@@ -66,19 +76,18 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({ onRefresh })
   };
 
   const handleDeleteModality = async (name: string) => {
-    const res = await fetch('/api/modalities');
+    const res = await fetchWithAuth('/api/modalities');
     const data = await res.json();
     const mod = data.find((m: any) => m.name === name);
     if (mod) {
-      await fetch(`/api/modalities/${mod.id}`, { method: 'DELETE' });
+      await fetchWithAuth(`/api/modalities/${mod.id}`, { method: 'DELETE' });
       fetchModalities();
     }
   };
 
   const handleSave = async (id: number) => {
-    await fetch(`/api/courses/${id}`, {
+    await fetchWithAuth(`/api/courses/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(formData)
     });
     setEditingId(null);
@@ -123,7 +132,7 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({ onRefresh })
       onConfirm: async () => {
         try {
           console.log(`Deleting course with ID: ${id}`);
-          const res = await fetch(`/api/courses/${id}`, { method: 'DELETE' });
+          const res = await fetchWithAuth(`/api/courses/${id}`, { method: 'DELETE' });
           if (!res.ok) throw new Error('Failed to delete course');
           const result = await res.json();
           console.log('Delete result:', result);
@@ -154,9 +163,8 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({ onRefresh })
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch('/api/courses', {
+    await fetchWithAuth('/api/courses', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(formData)
     });
     setShowAddModal(false);

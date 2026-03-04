@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { DashboardData, ScheduleEntry, ScheduleBlock, Course } from '../types';
+import { DashboardData, ScheduleEntry, ScheduleBlock, Course, User as UserType } from '../types';
 import { ScheduleGrid } from './ScheduleGrid';
 import { TeacherManagement } from './TeacherManagement';
 import { CourseManagement } from './CourseManagement';
@@ -8,6 +8,7 @@ import { PersonnelView } from './PersonnelView';
 import { PreceptorTutorView } from './PreceptorTutorView';
 import { CourseScheduleViewWrapper as CourseScheduleView } from './CourseScheduleView';
 import { cn } from '../lib/utils';
+import { UserManagement } from './UserManagement';
 import { 
   Calendar, 
   Clock, 
@@ -23,20 +24,28 @@ import {
   Trash2,
   Briefcase,
   Printer,
-  ShieldCheck
+  ShieldCheck,
+  LogOut,
+  Settings
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { CustomModal } from './ui/CustomModal';
 
-export const Dashboard: React.FC = () => {
+interface DashboardProps {
+  user: UserType;
+  token: string;
+  onLogout: () => void;
+}
+
+export const Dashboard: React.FC<DashboardProps> = ({ user, token, onLogout }) => {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedShift, setSelectedShift] = useState<'Mañana' | 'Tarde' | 'Noche'>('Mañana');
   const [selectedDay, setSelectedDay] = useState(1); // 1 = Lunes
   const [viewMode, setViewMode] = useState<'shift' | 'general'>('shift');
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'teachers' | 'courses' | 'rooms' | 'personnel' | 'preceptors-tutors' | 'course-schedules'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'teachers' | 'courses' | 'rooms' | 'personnel' | 'preceptors-tutors' | 'course-schedules' | 'users'>('dashboard');
   const [isSpecial, setIsSpecial] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -125,9 +134,8 @@ export const Dashboard: React.FC = () => {
     setError(null);
     try {
       if (isSpecial) {
-        const response = await fetch('/api/special-entries', {
+        const response = await fetchWithAuth('/api/special-entries', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             course_id: Number(newEntry.course_id),
             subject_id: Number(newEntry.subject_id),
@@ -143,9 +151,8 @@ export const Dashboard: React.FC = () => {
         const url = editingEntryId ? `/api/schedule/${editingEntryId}` : '/api/schedule';
         const method = editingEntryId ? 'PUT' : 'POST';
         
-        const response = await fetch(url, {
+        const response = await fetchWithAuth(url, {
           method,
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(newEntry)
         });
         const result = await response.json();
@@ -172,9 +179,8 @@ export const Dashboard: React.FC = () => {
                 const shouldPropagateRoom = currentBlock && entBlock && 
                   entBlock.day_of_week === currentBlock.day_of_week;
 
-                return fetch(`/api/schedule/${ent.id}`, {
+                return fetchWithAuth(`/api/schedule/${ent.id}`, {
                   method: 'PUT',
-                  headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
                     block_id: ent.block_id.toString(),
                     course_id: ent.course_id.toString(),
@@ -217,7 +223,7 @@ export const Dashboard: React.FC = () => {
       message: '¿Estás seguro de eliminar esta asignación especial?',
       onConfirm: async () => {
         try {
-          await fetch(`/api/special-entries/${id}`, { method: 'DELETE' });
+          await fetchWithAuth(`/api/special-entries/${id}`, { method: 'DELETE' });
           fetchData();
         } catch (err) {
           console.error('Error deleting special entry:', err);
@@ -233,7 +239,7 @@ export const Dashboard: React.FC = () => {
       message: '¿Estás seguro de eliminar esta asignación?',
       onConfirm: async () => {
         try {
-          const response = await fetch(`/api/schedule/${id}`, { method: 'DELETE' });
+          const response = await fetchWithAuth(`/api/schedule/${id}`, { method: 'DELETE' });
           if (response.ok) {
             fetchData();
           }
@@ -316,9 +322,18 @@ export const Dashboard: React.FC = () => {
     }
   };
 
+  const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
+    const headers = {
+      ...options.headers,
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    };
+    return fetch(url, { ...options, headers });
+  };
+
   const fetchData = async () => {
     try {
-      const response = await fetch('/api/dashboard');
+      const response = await fetchWithAuth('/api/dashboard');
       const result = await response.json();
       console.log('Dashboard Data Fetched:', result);
       setData(result);
@@ -330,7 +345,7 @@ export const Dashboard: React.FC = () => {
 
   const fetchNotifications = async () => {
     try {
-      const response = await fetch('/api/notifications');
+      const response = await fetchWithAuth('/api/notifications');
       const result = await response.json();
       setNotifications(result);
     } catch (error) {
@@ -399,66 +414,78 @@ export const Dashboard: React.FC = () => {
           </div>
 
           <nav className="space-y-1">
-            <button 
-              onClick={() => setActiveTab('dashboard')}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
-                activeTab === 'dashboard' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
-              )}
-            >
-              <LayoutDashboard className="h-4 w-4" />
-              Dashboard
-            </button>
-            <button 
-              onClick={() => setActiveTab('teachers')}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
-                activeTab === 'teachers' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
-              )}
-            >
-              <Users className="h-4 w-4" />
-              Docentes
-            </button>
-            <button 
-              onClick={() => setActiveTab('courses')}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
-                activeTab === 'courses' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
-              )}
-            >
-              <Clock className="h-4 w-4" />
-              Cursos
-            </button>
-            <button 
-              onClick={() => setActiveTab('rooms')}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
-                activeTab === 'rooms' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
-              )}
-            >
-              <MapPin className="h-4 w-4" />
-              Aulas
-            </button>
-            <button 
-              onClick={() => setActiveTab('personnel')}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
-                activeTab === 'personnel' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
-              )}
-            >
-              <Briefcase className="h-4 w-4" />
-              Personal
-            </button>
-            <button 
-              onClick={() => setActiveTab('preceptors-tutors')}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
-                activeTab === 'preceptors-tutors' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
-              )}
-            >
-              <ShieldCheck className="h-4 w-4" />
-              Preceptores/Tutores
-            </button>
+            {user.can_manage_schedule === 1 && (
+              <button 
+                onClick={() => setActiveTab('dashboard')}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
+                  activeTab === 'dashboard' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
+                )}
+              >
+                <LayoutDashboard className="h-4 w-4" />
+                Dashboard
+              </button>
+            )}
+            {user.can_manage_teachers === 1 && (
+              <button 
+                onClick={() => setActiveTab('teachers')}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
+                  activeTab === 'teachers' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
+                )}
+              >
+                <Users className="h-4 w-4" />
+                Docentes
+              </button>
+            )}
+            {user.can_manage_courses === 1 && (
+              <button 
+                onClick={() => setActiveTab('courses')}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
+                  activeTab === 'courses' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
+                )}
+              >
+                <Clock className="h-4 w-4" />
+                Cursos
+              </button>
+            )}
+            {user.can_manage_rooms === 1 && (
+              <button 
+                onClick={() => setActiveTab('rooms')}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
+                  activeTab === 'rooms' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
+                )}
+              >
+                <MapPin className="h-4 w-4" />
+                Aulas
+              </button>
+            )}
+            {user.can_manage_licenses === 1 && (
+              <button 
+                onClick={() => setActiveTab('personnel')}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
+                  activeTab === 'personnel' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
+                )}
+              >
+                <Briefcase className="h-4 w-4" />
+                Personal
+              </button>
+            )}
+            {user.can_manage_courses === 1 && (
+              <button 
+                onClick={() => setActiveTab('preceptors-tutors')}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
+                  activeTab === 'preceptors-tutors' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
+                )}
+              >
+                <ShieldCheck className="h-4 w-4" />
+                Preceptores/Tutores
+              </button>
+            )}
             <button 
               onClick={() => setActiveTab('course-schedules')}
               className={cn(
@@ -469,6 +496,18 @@ export const Dashboard: React.FC = () => {
               <Printer className="h-4 w-4" />
               Horarios Alumnos
             </button>
+            {user.can_manage_users === 1 && (
+              <button 
+                onClick={() => setActiveTab('users')}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors",
+                  activeTab === 'users' ? "bg-white/5 text-blue-400" : "text-white/50 hover:bg-white/5 hover:text-white"
+                )}
+              >
+                <Settings className="h-4 w-4" />
+                Usuarios
+              </button>
+            )}
           </nav>
         </div>
       </aside>
@@ -480,8 +519,8 @@ export const Dashboard: React.FC = () => {
           <div className="flex h-16 items-center justify-between px-6">
             <div className="flex items-center gap-4">
               <div className="hidden lg:block">
-                <h2 className="text-sm font-medium text-white/50">Bienvenido, Administrador</h2>
-                <p className="text-xs text-white/30">{format(new Date(), "EEEE d 'de' MMMM, yyyy", { locale: es })}</p>
+                <h2 className="text-sm font-bold text-white/90">Bienvenido, {user.name}</h2>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-blue-400">{user.role}</p>
               </div>
               <div className="lg:hidden flex items-center gap-2">
                 <Calendar className="h-5 w-5 text-blue-500" />
@@ -532,7 +571,18 @@ export const Dashboard: React.FC = () => {
                 </AnimatePresence>
               </div>
               
-              <div className="h-10 w-10 rounded-full bg-gradient-to-br from-gray-700 to-gray-900 border border-white/10"></div>
+              <div className="flex items-center gap-3">
+                <div className="hidden flex-col items-end md:flex">
+                  <p className="text-xs font-bold text-white/40">{format(new Date(), "EEEE d 'de' MMMM", { locale: es })}</p>
+                </div>
+                <button 
+                  onClick={onLogout}
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-colors"
+                  title="Cerrar Sesión"
+                >
+                  <LogOut className="h-5 w-5" />
+                </button>
+              </div>
             </div>
           </div>
         </header>
@@ -595,25 +645,27 @@ export const Dashboard: React.FC = () => {
                     </div>
                   )}
                   
-                  <button 
-                    onClick={() => {
-                      setEditingEntryId(null);
-                      setNewEntry({ 
-                        block_id: '', 
-                        course_id: '', 
-                        subject_id: '', 
-                        teacher_id: '', 
-                        room_id: '', 
-                        status: 'active',
-                        teacher_chain: []
-                      });
-                      setShowNewModal(true);
-                    }}
-                    className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 hover:bg-blue-500 transition-all active:scale-95"
-                  >
-                    <Plus className="h-4 w-4" />
-                    Nueva Asignación
-                  </button>
+                  {user.can_manage_schedule === 1 && (
+                    <button 
+                      onClick={() => {
+                        setEditingEntryId(null);
+                        setNewEntry({ 
+                          block_id: '', 
+                          course_id: '', 
+                          subject_id: '', 
+                          teacher_id: '', 
+                          room_id: '', 
+                          status: 'active',
+                          teacher_chain: []
+                        });
+                        setShowNewModal(true);
+                      }}
+                      className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 hover:bg-blue-500 transition-all active:scale-95"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Nueva Asignación
+                    </button>
+                  )}
 
                   <button 
                     onClick={handlePrint}
@@ -661,6 +713,7 @@ export const Dashboard: React.FC = () => {
                   selectedShift={selectedShift}
                   selectedDay={selectedDay}
                   viewMode={viewMode}
+                  user={user}
                   onEditEntry={handleEditEntry}
                   onDeleteEntry={handleDeleteEntry}
                   onDeleteSpecialEntry={handleDeleteSpecialEntry}
@@ -966,18 +1019,18 @@ export const Dashboard: React.FC = () => {
               </AnimatePresence>
             </>
           ) : activeTab === 'personnel' ? (
-            <PersonnelView data={data} onRefresh={fetchData} />
+            <PersonnelView data={data} onRefresh={fetchData} user={user} token={token} />
           ) : activeTab === 'preceptors-tutors' ? (
-            <PreceptorTutorView data={data} />
+            <PreceptorTutorView data={data} user={user} token={token} onRefresh={fetchData} />
           ) : activeTab === 'course-schedules' ? (
-            <CourseScheduleView data={data} />
+            <CourseScheduleView data={data} user={user} token={token} />
           ) : activeTab === 'teachers' ? (
             <div className="space-y-6">
               <div>
                 <h3 className="text-2xl font-bold tracking-tight">Gestión de Docentes</h3>
                 <p className="text-sm text-white/40">Planta docente completa (histórica y nueva).</p>
               </div>
-              <TeacherManagement onRefresh={fetchData} />
+              <TeacherManagement onRefresh={fetchData} user={user} token={token} />
             </div>
           ) : activeTab === 'courses' ? (
             <div className="space-y-6">
@@ -985,7 +1038,15 @@ export const Dashboard: React.FC = () => {
                 <h3 className="text-2xl font-bold tracking-tight">Gestión de Cursos</h3>
                 <p className="text-sm text-white/40">Administración de años, divisiones y modalidades.</p>
               </div>
-              <CourseManagement onRefresh={fetchData} />
+              <CourseManagement onRefresh={fetchData} user={user} token={token} />
+            </div>
+          ) : activeTab === 'users' ? (
+            <div className="space-y-6">
+              <div>
+                <h3 className="text-2xl font-bold tracking-tight">Gestión de Usuarios</h3>
+                <p className="text-sm text-white/40">Administración de accesos, roles y contraseñas.</p>
+              </div>
+              <UserManagement user={user} token={token} />
             </div>
           ) : (
             <div className="space-y-6">
@@ -993,7 +1054,7 @@ export const Dashboard: React.FC = () => {
                 <h3 className="text-2xl font-bold tracking-tight">Gestión de Aulas</h3>
                 <p className="text-sm text-white/40">Administración de espacios físicos y capacidades.</p>
               </div>
-              <RoomManagement onRefresh={fetchData} />
+              <RoomManagement onRefresh={fetchData} user={user} token={token} />
             </div>
           )}
 

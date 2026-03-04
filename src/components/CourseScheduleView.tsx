@@ -7,17 +7,19 @@ import {
   Calendar as CalendarIcon,
   Search,
   Clock,
-  User,
+  User as UserIcon,
   MapPin
 } from 'lucide-react';
-import { DashboardData, Course, ScheduleEntry, ScheduleBlock, SpecialEntry } from '../types';
+import { DashboardData, Course, ScheduleEntry, ScheduleBlock, SpecialEntry, User } from '../types';
 import { cn } from '../lib/utils';
 
 interface CourseScheduleViewProps {
   data: DashboardData | null;
+  user: User;
+  token: string;
 }
 
-export const CourseScheduleView: React.FC<CourseScheduleViewProps> = ({ data }) => {
+export const CourseScheduleView: React.FC<CourseScheduleViewProps> = ({ data, user, token }) => {
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
 
@@ -204,7 +206,7 @@ export const CourseScheduleView: React.FC<CourseScheduleViewProps> = ({ data }) 
                                 {entry.subject_name}
                               </p>
                               <div className="flex items-center gap-1.5 text-[9px] font-bold text-white/50 print:text-black/60">
-                                <User className="h-2.5 w-2.5" />
+                                <UserIcon className="h-2.5 w-2.5" />
                                 <span className="truncate">{entry.teacher_name}</span>
                               </div>
                               <div className="mt-1.5 flex items-center gap-1.5 text-[9px] font-bold text-white/30 print:text-black/40">
