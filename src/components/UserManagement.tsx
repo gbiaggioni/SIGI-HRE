@@ -401,6 +401,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({ user, token }) =
         isOpen={showUserModal}
         onClose={() => setShowUserModal(false)}
         title={editingUser ? 'Editar Usuario' : 'Nuevo Usuario'}
+        type="custom"
       >
         <form onSubmit={handleUserSubmit} className="space-y-4">
           {error && (
@@ -489,6 +490,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({ user, token }) =
         isOpen={showRoleModal}
         onClose={() => setShowRoleModal(false)}
         title={editingRole ? 'Editar Rol' : 'Nuevo Rol'}
+        type="custom"
       >
         <form onSubmit={handleRoleSubmit} className="space-y-4">
           {error && (
